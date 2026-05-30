@@ -19,6 +19,7 @@
     </nav>
 
     <div class="container mx-auto px-4 space-y-6">
+        
         <div class="bg-white p-6 rounded-[2rem] shadow-sm border border-emerald-100">
             <h3 class="font-bold text-emerald-800 mb-4"><i class="fas fa-plus-circle mr-2"></i>Catat Transaksi</h3>
             <div class="space-y-3">
@@ -35,14 +36,59 @@
         </div>
 
         <div class="bg-white p-6 rounded-[2rem] shadow-sm border border-emerald-100">
-            <h3 class="font-bold text-slate-800 mb-4"><i class="fas fa-history mr-2 text-emerald-500"></i>Riwayat Arus Kas</h3>
-            <div id="listTransaksi" class="space-y-3">
+            <h3 class="font-bold text-emerald-800 mb-4"><i class="fas fa-file-invoice-dollar mr-2"></i>Ekspor Laporan Bulanan</h3>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+                <div>
+                    <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Bulan</label>
+                    <select id="filterBulan" onchange="filterDanRenderLaporan()" class="w-full p-3 bg-gray-50 border rounded-xl text-xs outline-none focus:ring-2 focus:ring-emerald-500 font-medium">
+                        <option value="Jan">Januari</option>
+                        <option value="Feb">Februari</option>
+                        <option value="Mar">Maret</option>
+                        <option value="Apr">April</option>
+                        <option value="Mei">Mei</option>
+                        <option value="Jun">Juni</option>
+                        <option value="Jul">Juli</option>
+                        <option value="Agu">Agustus</option>
+                        <option value="Sep">September</option>
+                        <option value="Okt">Oktober</option>
+                        <option value="Nov">November</option>
+                        <option value="Des">Desember</option>
+                    </select>
                 </div>
+                <div>
+                    <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Tahun</label>
+                    <select id="filterTahun" onchange="filterDanRenderLaporan()" class="w-full p-3 bg-gray-50 border rounded-xl text-xs outline-none focus:ring-2 focus:ring-emerald-500 font-medium">
+                        <option value="2026">2026</option>
+                        <option value="2025">2025</option>
+                        <option value="2024">2024</option>
+                    </select>
+                </div>
+                <div class="flex items-end">
+                    <button onclick="unduhLaporanWord()" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-3 px-2 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-sm">
+                        <i class="fas fa-file-word text-sm"></i> Unduh .DOC
+                    </button>
+                </div>
+                <div class="flex items-end">
+                    <button onclick="cetakLaporan()" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-3 px-2 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-sm">
+                        <i class="fas fa-print text-sm"></i> Cetak / PDF
+                    </button>
+                </div>
+            </div>
+
+            <div class="hidden">
+                <div id="lembarLaporanFormal" class="p-6 bg-white text-slate-900 font-sans">
+                    </div>
+            </div>
+        </div>
+
+        <div class="bg-white p-6 rounded-[2rem] shadow-sm border border-emerald-100">
+            <h3 class="font-bold text-slate-800 mb-4"><i class="fas fa-history mr-2 text-emerald-500"></i>Riwayat Arus Kas</h3>
+            <div id="listTransaksi" class="space-y-3"></div>
         </div>
     </div>
 
     <script>
-        // CONFIG FIREBASE (Bapak bisa pakai yang sama dengan aplikasi bintang atau buat project baru)
+        // CONFIG FIREBASE
         const firebaseConfig = {
           apiKey: "AIzaSyBc4-0es7edfyw9-V1GdIGJnYxeEW70omc",
           authDomain: "aplikasi-bintang.firebaseapp.com",
@@ -53,6 +99,14 @@
         firebase.initializeApp(firebaseConfig);
         const db = firebase.database();
 
+        // Variabel global penampung data dari Firebase
+        let semuaTransaksiCache = [];
+
+        // Atur default select filter ke bulan saat ini
+        const namaBulanSingkat = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+        const bulanSekarang = namaBulanSingkat[new Date().getMonth()];
+        document.getElementById('filterBulan').value = bulanSekarang;
+
         // MENGAMBIL DATA & HITUNG SALDO
         function loadData() {
             db.ref('kasBendahara').on('value', (snapshot) => {
@@ -60,15 +114,18 @@
                 const list = document.getElementById('listTransaksi');
                 let total = 0;
                 list.innerHTML = '';
+                semuaTransaksiCache = [];
 
                 if (!data) {
                     list.innerHTML = '<p class="text-center text-gray-400 py-10">Belum ada transaksi.</p>';
                     document.getElementById('totalSaldo').innerText = '0';
+                    filterDanRenderLaporan();
                     return;
                 }
 
                 // Ubah ke array dan balik urutan (terbaru di atas)
                 const items = Object.keys(data).map(key => ({id: key, ...data[key]})).reverse();
+                semuaTransaksiCache = items;
 
                 items.forEach(item => {
                     const isMasuk = item.jenis === 'masuk';
@@ -91,7 +148,118 @@
                     `;
                 });
                 document.getElementById('totalSaldo').innerText = total.toLocaleString('id-ID');
+                
+                // Perbarui dokumen pratinjau laporan formal
+                filterDanRenderLaporan();
             });
+        }
+
+        // PROSES FILTER DATA & BUAT STRUKTUR DOKUMEN FORMAL
+        function filterDanRenderLaporan() {
+            const bulanDipilih = document.getElementById('filterBulan').value;
+            const tahunDipilih = document.getElementById('filterTahun').value;
+            const teksBulanLengkap = document.getElementById('filterBulan').options[document.getElementById('filterBulan').selectedIndex].text;
+
+            let totalMasuk = 0;
+            let totalKeluar = 0;
+            let barisTabelHTML = "";
+            let nomor = 1;
+
+            // Filter data berdasarkan bulan dan tahun pada string item.tgl (Contoh: "30 Mei 2026...")
+            const dataFilter = semuaTransaksiCache.filter(item => {
+                if (!item.tgl) return false;
+                return item.tgl.includes(bulanDipilih) && item.tgl.includes(tahunDipilih);
+            });
+
+            // Urutkan kronologis dari tanggal terlama ke terbaru untuk keperluan laporan formal
+            dataFilter.reverse().forEach(item => {
+                const isMasuk = item.jenis === 'masuk';
+                if (isMasuk) totalMasuk += parseInt(item.jumlah);
+                else totalKeluar += parseInt(item.jumlah);
+
+                barisTabelHTML += `
+                    <tr style="border-bottom: 1px solid #cbd5e1;">
+                        <td style="padding: 6px; text-align: center; border: 1px solid #94a3b8;">${nomor++}</td>
+                        <td style="padding: 6px; text-align: center; border: 1px solid #94a3b8;">${item.tgl.split(' pukul')[0]}</td>
+                        <td style="padding: 6px; text-align: left; border: 1px solid #94a3b8;">${item.ket}</td>
+                        <td style="padding: 6px; text-align: right; border: 1px solid #94a3b8; color: #16a34a;">${isMasuk ? 'Rp ' + parseInt(item.jumlah).toLocaleString('id-ID') : '-'}</td>
+                        <td style="padding: 6px; text-align: right; border: 1px solid #94a3b8; color: #dc2626;">${!isMasuk ? 'Rp ' + parseInt(item.jumlah).toLocaleString('id-ID') : '-'}</td>
+                    </tr>
+                `;
+            });
+
+            let saldoAkhirBulan = totalMasuk - totalKeluar;
+
+            let htmlTemplate = `
+                <div style="font-family: 'Arial', sans-serif; color: #0f172a; line-height: 1.4;">
+                    <div style="text-align: center; border-bottom: 3px double #000; padding-bottom: 6px; margin-bottom: 15px;">
+                        <span style="font-size: 14px; font-weight: bold; text-transform: uppercase;">LAPORAN PERTANGGUNGJAWABAN KEUANGAN BENDAHARA</span><br>
+                        <span style="font-size: 12px; font-weight: bold;">SDN 169</span><br>
+                        <span style="font-size: 10px;">Periode Pembukuan: <b>${teksBulanLengkap} ${tahunDipilih}</b></span>
+                    </div>
+
+                    <table style="width: 100%; margin-bottom: 15px; font-size: 11px; background-color: #f8fafc; padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                        <tr>
+                            <td><b>Total Pemasukan (Debit):</b> Rp ${totalMasuk.toLocaleString('id-ID')}</td>
+                            <td><b>Total Pengeluaran (Kredit):</b> Rp ${totalKeluar.toLocaleString('id-ID')}</td>
+                        </tr>
+                        <tr>
+                            <td colspan="2"><b>Selisih Kas Bulanan:</b> <b style="color: #0284c7;">Rp ${saldoAkhirBulan.toLocaleString('id-ID')}</b></td>
+                        </tr>
+                    </table>
+
+                    <table style="width: 100%; border-collapse: collapse; font-size: 10px; margin-bottom: 20px;">
+                        <thead>
+                            <tr style="background-color: #334155; color: #ffffff;">
+                                <th style="padding: 6px; border: 1px solid #475569; width: 5%;">NO</th>
+                                <th style="padding: 6px; border: 1px solid #475569; width: 20%;">TANGGAL</th>
+                                <th style="padding: 6px; border: 1px solid #475569; width: 45%;">URAIAN KETERANGAN</th>
+                                <th style="padding: 6px; border: 1px solid #475569; width: 15%;">DEBIT (MASUK)</th>
+                                <th style="padding: 6px; border: 1px solid #475569; width: 15%;">KREDIT (KELUAR)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${barisTabelHTML || '<tr><td colspan="5" style="text-align:center; padding:10px; color:#94a3b8;">Tidak ada mutasi transaksi pada periode ini.</td></tr>'}
+                        </tbody>
+                    </table>
+
+                    <table style="width: 100%; font-size: 11px; text-align: center; margin-top: 30px;">
+                        <tr>
+                            <td style="width: 50%;">Mengetahui,<br><b>Kepala Sekolah SDN 169</b><br><br><br><br>...........................................</td>
+                            <td style="width: 50%;">Dibuat Oleh,<br><b>Bendahara Sekolah</b><br><br><br><br>...........................................</td>
+                        </tr>
+                    </table>
+                </div>
+            `;
+
+            document.getElementById('lembarLaporanFormal').innerHTML = htmlTemplate;
+        }
+
+        // UNDUH LAPORAN DALAM FORMAT WORD (.DOC)
+        function unduhLaporanWord() {
+            const bulan = document.getElementById('filterBulan').value;
+            const tahun = document.getElementById('filterTahun').value;
+            const htmlKonten = document.getElementById('lembarLaporanFormal').innerHTML;
+            
+            const blob = new Blob(['\ufeff' + htmlKonten], { type: 'application/msword' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Laporan_Kas_SDN169_${bulan}_${tahun}.doc`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        // CETAK/PRINT LANGSUNG
+        function cetakLaporan() {
+            const kontenPrint = document.getElementById('lembarLaporanFormal').innerHTML;
+            const win = window.open('', '', 'height=700,width=900');
+            win.document.write('<html><head><title>Cetak Laporan Keuangan SDN 169</title></head><body style="padding:20px;">');
+            win.document.write(kontenPrint);
+            win.document.write('</body></html>');
+            win.document.close();
+            win.print();
         }
 
         // SIMPAN DATA
